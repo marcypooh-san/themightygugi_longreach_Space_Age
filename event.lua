@@ -1,261 +1,119 @@
---Event Capture
-
---A 3Ra Gaming revision, original from Factorio-Stdlib by Afforess
-
--- @module Event
-
-
-
-function fail_if_missing(var, msg)
-
-	if not var then
-
-		if msg then
-
-			error(msg, 3)
-
-		else
-
-			error("Missing value", 3)
-
-		end
-
-	end
-
-	return false
-
-end
-
-
-
-
-
-Event = {
-
-	_registry = {},
-
-	core_events = {
-
-		init = -1,
-
-		load = -2,
-
-		configuration_changed = -3,
-
-		_register = function(id)
-
-			if id == Event.core_events.init then
-
-				script.on_init(function()
-
-					Event.dispatch({ name = Event.core_events.init, tick = game.tick })
-
-				end)
-
-			elseif id == Event.core_events.load then
-
-				script.on_load(function()
-
-					Event.dispatch({ name = Event.core_events.load, tick = -1 })
-
-				end)
-
-			elseif id == Event.core_events.configuration_changed then
-
-				script.on_configuration_changed(function(data)
-
-					Event.dispatch({ name = Event.core_events.configuration_changed, tick = game.tick, data = data })
-
-				end)
-
-			end
-
-		end
-
-	}
-
-}
-
-
-
---- Registers a function for a given event
-
--- @param event or array containing events to register
-
--- @param handler Function to call when event is triggered
-
--- @return #Event
-
-function Event.register(event, handler)
-
-	fail_if_missing(event, "missing event argument")
-
-
-
-	if type(event) == "number" then
-
-		event = { event }
-
-	end
-
-
-
-	for _, event_id in pairs(event) do
-
-		fail_if_missing(event_id, "missing event id")
-
-		if handler == nil then
-
-			Event._registry[event_id] = nil
-
-			script.on_event(event_id, nil)
-
-		else
-
-			if not Event._registry[event_id] then
-
-				Event._registry[event_id] = {}
-
-
-
-				if event_id >= 0 then
-
-					script.on_event(event_id, Event.dispatch)
-
-				else
-
-					Event.core_events._register(event_id)
-
-				end
-
-			end
-
-			table.insert(Event._registry[event_id], handler)
-
-		end
-
-	end
-
-	return Event
-
-end
-
-
-
---- Calls the registerd handlers
-
--- @param event LuaEvent as created by game.raise_event
-
-function Event.dispatch(event)
-
-	fail_if_missing(event, "missing event argument")
-
-	if Event._registry[event.name] then
-
-		for _, handler in pairs(Event._registry[event.name]) do
-
-			local metatbl = { __index = function(tbl, key) if key == '_handler' then return handler else return rawget(tbl, key) end end }
-
-			setmetatable(event, metatbl)
-
-			local success, err = pcall(handler, event)
-
-			if not success then
-
-				-- may be nil in on_load
-
-				local identifier = event.name
-
-				for i,v in pairs(defines.events) do
-
-					if v == event.name then
-
-						identifier = i
-
-					end
-
-				end
-
-				err = string.gsub(err, "\n", " : ")
-
-				if event.name < -1 or global.last_error ~= identifier then
-
-					print("output$Error in event "..identifier..": \""..err.."\".")
-
-					log("Error in event "..identifier..": \""..err.."\".")
-
-					if event.name > -2 then
-
-						global.last_error = identifier
-
-					end
-
-				end
-
-			end
-
-		end
-
-	end
-
-end
-
-
-
---- Removes the handler from the event
-
--- @param event event or array containing events to remove the handler
-
--- @param handler to remove
-
--- @return #Event
-
-function Event.remove(event, handler)
-
-	fail_if_missing(event, "missing event argument")
-
-	fail_if_missing(handler, "missing handler argument")
-
-
-
-	if type(event) == "number" then
-
-		event = { event }
-
-	end
-
-
-
-	for _, event_id in pairs(event) do
-
-		fail_if_missing(event_id, "missing event id")
-
-		if Event._registry[event_id] then
-
-			for i = #Event._registry[event_id], 1, -1 do
-
-				if Event._registry[event_id][i] == handler then
-
-					table.remove(Event._registry[event_id], i)
-
-				end
-
-			end
-
-			if #Event._registry[event_id] == 0 then
-
-				Event._registry[event_id] = nil
-
-				script.on_event(event_id, nil)
-
-			end
-
-		end
-
-	end
-
-	return Event
-
-end
-
-return Event
+diff --git a/event.lua b/event.lua
+index 1234567..89abcde 100644
+--- a/event.lua
++++ b/event.lua
+@@
+ require "util"
+ require "event"
+
+-local function apply_settings()    
+-    local settings = settings.global  
+-    game.forces["player"].character_build_distance_bonus = settings["themightygugi_longreach-build-distance-bonus"]["value"]
+-    game.forces["player"].character_item_drop_distance_bonus = settings["themightygugi_longreach-item-drop-distance-bonus"]["value"]
+-    game.forces["player"].character_reach_distance_bonus = settings["themightygugi_longreach-reach-distance-bonus"]["value"]
+-    game.forces["player"].character_resource_reach_distance_bonus = settings["themightygugi_longreach-resource-reach-distance-bonus"]["value"]          
+-end
+-
+-local function set_join_options(event)    
+-    apply_settings()
+-
+-    -- an earlier version of this mod set these two settings, and causes major game lag if 1000. Ajust them to something acceptable
+-    if game.players[event.player_index].force_item_pickup_distance_bonus > 10 then
+-        game.players[event.player_index].force_item_pickup_distance_bonus = 1
+-    end
+-    if game.players[event.player_index].force_loot_pickup_distance_bonus > 10 then
+-        game.players[event.player_index].force_loot_pickup_distance_bonus = 1
+-    end   
+-end
+-
+-function On_Init() apply_settings() end
+-function On_Change() apply_settings() end
+-
+-script.on_init(function() On_Init() end)
+-script.on_configuration_changed(function() On_Change() end)
+-script.on_event(defines.events.on_runtime_mod_setting_changed,function () apply_settings() end)
+-Event.register(defines.events.on_player_joined_game, set_join_options)
++local LongReach = {}
++
++LongReach.debug = false
++
++local function log_debug(msg)
++    if LongReach.debug and game and not game.is_multiplayer() then
++        game.print("[LongReach] " .. msg)
++    end
++end
++
++local function detect_space_age()
++    LongReach.remote = { has_space_age = false, api_name = nil }
++
++    if remote and remote.interfaces then
++        for name, _ in pairs(remote.interfaces) do
++            if string.find(name, "space%-?age") or string.find(name, "space_age") then
++                LongReach.remote.has_space_age = true
++                LongReach.remote.api_name = name
++                break
++            end
++        end
++    end
++
++    if LongReach.remote.has_space_age then
++        log_debug("Detected Space Age interface: " .. LongReach.remote.api_name)
++    else
++        log_debug("No Space Age interface detected; using vanilla reach logic.")
++    end
++end
++
++local function apply_settings()
++    local settings = settings.global
++
++    for _, force in pairs(game.forces) do
++        if force.valid and force.name ~= "enemy" and force.name ~= "neutral" then
++            if LongReach.remote.has_space_age and LongReach.remote.api_name then
++                local ok = pcall(function()
++                    if remote.interfaces[LongReach.remote.api_name]["update_reach_bonus"] then
++                        remote.call(LongReach.remote.api_name, "update_reach_bonus", force.name)
++                    end
++                end)
++                if ok then
++                    log_debug("Delegated reach bonus update to Space Age for force: " .. force.name)
++                    goto continue
++                end
++            end
++
++            force.character_build_distance_bonus = settings["themightygugi_longreach-build-distance-bonus"]["value"]
++            force.character_item_drop_distance_bonus = settings["themightygugi_longreach-item-drop-distance-bonus"]["value"]
++            force.character_reach_distance_bonus = settings["themightygugi_longreach-reach-distance-bonus"]["value"]
++            force.character_resource_reach_distance_bonus = settings["themightygugi_longreach-resource-reach-distance-bonus"]["value"]
++
++            ::continue::
++        end
++    end
++end
++
++local function set_join_options(event)
++    apply_settings()
++    local player = game.get_player(event.player_index)
++    if not player or not player.valid then return end
++
++    if player.force_item_pickup_distance_bonus > 10 then
++        player.force_item_pickup_distance_bonus = 1
++    end
++    if player.force_loot_pickup_distance_bonus > 10 then
++        player.force_loot_pickup_distance_bonus = 1
++    end
++end
++
++local function on_init()
++    detect_space_age()
++    apply_settings()
++end
++
++local function on_change()
++    detect_space_age()
++    apply_settings()
++end
++
++script.on_init(on_init)
++script.on_configuration_changed(on_change)
++script.on_event(defines.events.on_runtime_mod_setting_changed, apply_settings)
++Event.register(defines.events.on_player_joined_game, set_join_options)
